@@ -720,14 +720,33 @@
     // AUDIO SETUP
     // ============================================================
     async function startAudio() {
+      // Check mediaDevices API exists
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusMsg.textContent = "Microphone API not available. Make sure you're using HTTPS and a supported browser.";
+        statusMsg.classList.add("error");
+        startBtn.disabled = true;
+        return;
+      }
+
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false
+        // Request with relaxed constraints first (better Firefox mobile compat)
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false
+            }
+          });
+        } catch (constraintErr) {
+          // If strict constraints fail, try basic audio request
+          if (constraintErr.name === "OverconstrainedError" || constraintErr.name === "TypeError") {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } else {
+            throw constraintErr;
           }
-        });
+        }
 
         audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
         const source = audioCtx.createMediaStreamSource(stream);
@@ -742,9 +761,17 @@
         mainDisplay.classList.remove("no-signal");
         update();
       } catch (err) {
-        statusMsg.textContent = "Microphone access denied. Please allow mic access and reload.";
+        console.error("Mic error:", err.name, err.message);
+        if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+          statusMsg.textContent = "Microphone permission denied. Please allow mic access in your browser settings and reload.";
+        } else if (err.name === "NotFoundError") {
+          statusMsg.textContent = "No microphone found on this device.";
+        } else if (err.name === "NotReadableError") {
+          statusMsg.textContent = "Microphone is in use by another app.";
+        } else {
+          statusMsg.textContent = "Could not access microphone: " + (err.message || err.name);
+        }
         statusMsg.classList.add("error");
-        console.error(err);
       }
     }
 
